@@ -1,0 +1,38 @@
+name: Regression tests
+on:
+  push:
+    branches: [test-protect-replacement-meter]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+            21
+            26
+            25
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=f34bfdcf02b3f98543805bd3a1718b17b8be9523 -- spectator-api/src/main/java/com/netflix/spectator/api/AbstractRegistry.java
+          if ./gradlew :spectator-api:test --tests '*RegistryTest.staleIteratorKeepsReplacementMeter' > /tmp/before.log 2>&1; then echo "Already passes on upstream"; exit 1; fi
+          tail -55 /tmp/before.log
+          grep -F -- 'staleIteratorKeepsReplacementMeter' /tmp/before.log
+          git restore --source=HEAD -- spectator-api/src/main/java/com/netflix/spectator/api/AbstractRegistry.java
+      - name: Test the change
+        run: |
+          ./gradlew :spectator-api:test --tests '*RegistryTest.staleIteratorKeepsReplacementMeter'
+      - name: Verify project
+        run: |
+          git diff --check f34bfdcf02b3f98543805bd3a1718b17b8be9523 HEAD -- spectator-api/src/main/java/com/netflix/spectator/api/AbstractRegistry.java spectator-api/src/test/java/com/netflix/spectator/api/RegistryTest.java
+          ./gradlew :spectator-api:checkstyleMain :spectator-api:test :spectator-api:testJDK17 :spectator-api:testJDK21 :spectator-api:testJDK25 :spectator-api:testJDK26
