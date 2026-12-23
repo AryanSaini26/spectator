@@ -1,0 +1,61 @@
+name: Verify composite registry lookups
+on:
+  push:
+    branches: [test-capture-registry-version-before-lookup]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Gradle wrapper validation
+        uses: gradle/actions/wrapper-validation@v6
+      - name: Set up JDK 8
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: 8
+          distribution: 'zulu'
+      - run: echo "JDK8=$JAVA_HOME" >> $GITHUB_ENV
+      - name: Set up JDK 26
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: 26
+          distribution: 'zulu'
+      - run: echo "JDK26=$JAVA_HOME" >> $GITHUB_ENV
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: 25
+          distribution: 'zulu'
+      - run: echo "JDK25=$JAVA_HOME" >> $GITHUB_ENV
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: 21
+          distribution: 'zulu'
+      - run: echo "JDK21=$JAVA_HOME" >> $GITHUB_ENV
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: 17
+          distribution: 'zulu'
+      - run: echo "JDK17=$JAVA_HOME" >> $GITHUB_ENV
+      - name: Reproduce both stale delegates
+        run: |
+          git restore --source=f34bfdcf02b3f98543805bd3a1718b17b8be9523 -- spectator-api/src/main/java/com/netflix/spectator/api/CompositeRegistry.java
+          if ./gradlew :spectator-api:test --tests '*CompositeRegistryTest.*During*Lookup' > /tmp/before.log 2>&1; then exit 1; fi
+          tail -45 /tmp/before.log
+          grep -F 'addDuringCounterLookup' /tmp/before.log
+          grep -F 'removeDuringTimerLookup' /tmp/before.log
+          git restore --source=HEAD -- spectator-api/src/main/java/com/netflix/spectator/api/CompositeRegistry.java
+      - name: Verify the patched registry on all JDKs
+        run: |
+          git diff --check f34bfdcf02b3f98543805bd3a1718b17b8be9523 HEAD -- spectator-api
+          ./gradlew :spectator-api:test :spectator-api:testJDK17 :spectator-api:testJDK21 :spectator-api:testJDK25 :spectator-api:testJDK26 :spectator-api:checkstyleMain
+      - name: Full build
+        run: ./gradlew build --continue
