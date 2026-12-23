@@ -45,17 +45,16 @@ jobs:
           java-version: 17
           distribution: 'zulu'
       - run: echo "JDK17=$JAVA_HOME" >> $GITHUB_ENV
-      - name: Reproduce both stale delegates
+      - name: Check the API selected without upstream release tags
+        run: ./gradlew :spectator-reg-servo:dependencyInsight --dependency spectator-api --configuration compileClasspath
+      - name: Fetch upstream release tags for the version inferred by Nebula
         run: |
-          git restore --source=f34bfdcf02b3f98543805bd3a1718b17b8be9523 -- spectator-api/src/main/java/com/netflix/spectator/api/CompositeRegistry.java
-          if ./gradlew :spectator-api:test --tests '*CompositeRegistryTest.*During*Lookup' > /tmp/before.log 2>&1; then exit 1; fi
-          tail -45 /tmp/before.log
-          grep -F 'addDuringCounterLookup' /tmp/before.log
-          grep -F 'removeDuringTimerLookup' /tmp/before.log
-          git restore --source=HEAD -- spectator-api/src/main/java/com/netflix/spectator/api/CompositeRegistry.java
-      - name: Verify the patched registry on all JDKs
-        run: |
+          git fetch --tags https://github.com/Netflix/spectator.git main
+          git describe --tags --always
           git diff --check f34bfdcf02b3f98543805bd3a1718b17b8be9523 HEAD -- spectator-api
-          ./gradlew :spectator-api:test :spectator-api:testJDK17 :spectator-api:testJDK21 :spectator-api:testJDK25 :spectator-api:testJDK26 :spectator-api:checkstyleMain
+          ./gradlew :spectator-reg-servo:dependencyInsight --dependency spectator-api --configuration compileClasspath
+      - name: Build both affected modules and their dependencies
+        run: ./gradlew :spectator-reg-servo:build :spectator-nflx-plugin:build --continue
       - name: Full build
+        if: success() || failure()
         run: ./gradlew build --continue
